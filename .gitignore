@@ -120,6 +120,9 @@ dist
 # Firebase cache directory
 .firebase/
 
+# Firebase Admin SDK credentials
+firebase-admin-key.json
+
 # TernJS port file
 .tern-port
 
@@ -186,6 +189,20 @@ next-env.d.ts
 # Claude Code
 .claude/
 
-# SQLite database
+# SQLite database (legacy - now using PostgreSQL via Docker)
 *.db
 *.db-journal
+
+# generated images (local only)
+public/images/dishes/
+public/images/generated/
+public/images/infographics/
+
+# project plans
+plans/
+
+# Terraform
+cloud/.terraform/
+cloud/terraform.tfstate*
+cloud/terraform.tfvars
+cloud/*.tfplan

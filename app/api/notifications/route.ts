@@ -1,24 +1,25 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { requireAuth } from '@/lib/auth-helpers';
 
-const formatIngredient = (name: string, quantityValue: number | null, quantityUnit: string | null) => {
-  if (quantityValue === null && !quantityUnit) return name
-  if (quantityValue === null && quantityUnit) return `${name} ${quantityUnit}`
-  if (quantityUnit) return `${name} ${quantityValue}${quantityUnit}`
-  return `${name} ${quantityValue}`
-}
+export const dynamic = 'force-dynamic';
+
+const formatIngredient = (
+  name: string,
+  quantityValue: number | null,
+  quantityUnit: string | null,
+) => {
+  if (quantityValue === null && !quantityUnit) return name;
+  if (quantityValue === null && quantityUnit) return `${name} ${quantityUnit}`;
+  if (quantityUnit) return `${name} ${quantityValue}${quantityUnit}`;
+  return `${name} ${quantityValue}`;
+};
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url)
-    const userId = searchParams.get('userId')
-
-    if (!userId) {
-      return NextResponse.json(
-        { success: false, error: 'userId が必要です' },
-        { status: 400 }
-      )
-    }
+    // Firebase Auth Tokenから userId を取得
+    const { error, userId } = await requireAuth(request);
+    if (error) return error;
 
     const notifications = await prisma.notification.findMany({
       where: { userId },
@@ -44,6 +45,7 @@ export async function GET(request: NextRequest) {
       image: notification.imageUrl,
       createdAt: notification.createdAt.toISOString(),
       readAt: notification.readAt ? notification.readAt.toISOString() : null,
+      recipeId: notification.recipeId ?? undefined,
       recipe: notification.recipe
         ? {
             ingredients: notification.recipe.ingredients.map((ingredient) =>
@@ -59,6 +61,7 @@ export async function GET(request: NextRequest) {
             })),
             cookingTime: notification.recipe.cookingTime ?? undefined,
             servings: notification.recipe.servings ?? undefined,
+            imageUrl: notification.recipe.imageUrl ?? undefined,
           }
         : undefined,
     }))

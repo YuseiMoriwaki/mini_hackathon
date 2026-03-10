@@ -16,98 +16,94 @@ type LocalInventory = {
 };
 
 interface CreateNoteButtonsProps {
-  onImageSelect: (imageUrl: string) => void;
   onTextNoteCreate: () => void;
   onReceiptAnalysis: (result: ReceiptAnalysisResult, imageUrl: string) => void;
   onInventoryRegistered?: (items: LocalInventory[]) => void;
 }
 
 export default function CreateNoteButtons({
-  onImageSelect,
   onTextNoteCreate,
   onReceiptAnalysis,
   onInventoryRegistered,
 }: CreateNoteButtonsProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const receiptInputRef = useRef<HTMLInputElement>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analyzingCount, setAnalyzingCount] = useState(0);
+  const [analyzedCount, setAnalyzedCount] = useState(0);
   const [isRegistering, setIsRegistering] = useState(false);
 
   // 在庫登録プレビュー用の状態
   const [showPreview, setShowPreview] = useState(false);
   const [previewItems, setPreviewItems] = useState<InventoryItem[]>([]);
-  const [previewImageUrl, setPreviewImageUrl] = useState<string>('');
-
-  const handleCameraClick = () => {
-    fileInputRef.current?.click();
-  };
+  const [previewImageUrls, setPreviewImageUrls] = useState<string[]>([]);
 
   const handleReceiptClick = () => {
-    if (isAnalyzing) return; // 解析中は無効
+    if (isAnalyzing) return;
     receiptInputRef.current?.click();
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const imageUrl = reader.result as string;
-        onImageSelect(imageUrl);
-      };
-      reader.readAsDataURL(file);
-    }
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  };
-
-  // レシート画像を選択したときの処理
+  // レシート画像を選択したときの処理（複数対応）
   const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
 
-    const reader = new FileReader();
-    reader.onloadend = async () => {
-      const imageUrl = reader.result as string;
+    setIsAnalyzing(true);
+    setAnalyzingCount(files.length);
+    setAnalyzedCount(0);
 
-      // 解析開始
-      setIsAnalyzing(true);
+    const allItems: InventoryItem[] = [];
+    const allImageUrls: string[] = [];
+
+    // 各ファイルを順次処理
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
 
       try {
-        // API呼び出し
+        const imageUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.readAsDataURL(file);
+        });
+
+        allImageUrls.push(imageUrl);
+
         const response = await fetch('/api/analyze-receipt', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ imageData: imageUrl }),
         });
 
         const data = await response.json();
 
         if (data.success) {
-          // 解析成功：プレビューを表示
-          setPreviewItems(data.data.items || []);
-          setPreviewImageUrl(imageUrl);
-          setShowPreview(true);
-
-          // 従来通りノートも作成
-          onReceiptAnalysis(data.data, imageUrl);
-        } else {
-          // エラー表示
-          alert(`レシート解析に失敗しました: ${data.error || '不明なエラー'}`);
+          if (data.data.items) {
+            allItems.push(...data.data.items);
+          }
+          // 最初のレシートのみノート作成通知
+          if (i === 0) {
+            onReceiptAnalysis(data.data, imageUrl);
+          }
         }
-      } catch (error) {
-        console.error('Receipt analysis error:', error);
-        alert('レシート解析中にエラーが発生しました');
-      } finally {
-        setIsAnalyzing(false);
-      }
-    };
-    reader.readAsDataURL(file);
 
-    // 同じファイルを再度選択できるようにリセット
+        setAnalyzedCount(i + 1);
+      } catch (error) {
+        console.error(`Receipt analysis error for file ${i + 1}:`, error);
+      }
+    }
+
+    // 全ての結果をまとめて表示
+    if (allItems.length > 0) {
+      setPreviewItems(allItems);
+      setPreviewImageUrls(allImageUrls);
+      setShowPreview(true);
+    } else {
+      alert('レシート解析に失敗しました');
+    }
+
+    setIsAnalyzing(false);
+    setAnalyzingCount(0);
+    setAnalyzedCount(0);
+
     if (receiptInputRef.current) {
       receiptInputRef.current.value = '';
     }
@@ -142,7 +138,7 @@ export default function CreateNoteButtons({
         // プレビューを閉じる
         setShowPreview(false);
         setPreviewItems([]);
-        setPreviewImageUrl('');
+        setPreviewImageUrls([]);
 
         alert(`${response.data.data.createdCount}件の食材を在庫に登録しました`);
       } else {
@@ -160,7 +156,7 @@ export default function CreateNoteButtons({
   const handleClosePreview = () => {
     setShowPreview(false);
     setPreviewItems([]);
-    setPreviewImageUrl('');
+    setPreviewImageUrls([]);
   };
 
   // アイテムを更新
@@ -264,47 +260,12 @@ export default function CreateNoteButtons({
         )}
       </button>
 
-      {/* カメラボタン */}
-      <button
-        onClick={handleCameraClick}
-        className="w-14 h-14 rounded-full bg-gray-900 text-white flex items-center justify-center shadow-xl hover:bg-gray-800 hover:scale-105 active:scale-95 transition-all duration-200"
-        aria-label="画像を追加"
-      >
-        <svg
-          className="w-6 h-6"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
-          />
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
-          />
-        </svg>
-      </button>
-
-      {/* 通常の画像選択用input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={handleFileChange}
-      />
-
-      {/* レシート読み取り用input */}
+      {/* レシート読み取り用input（複数対応） */}
       <input
         ref={receiptInputRef}
         type="file"
         accept="image/*"
+        multiple
         className="hidden"
         onChange={handleReceiptChange}
       />
@@ -347,13 +308,18 @@ export default function CreateNoteButtons({
             </div>
 
             {/* レシート画像 */}
-            {previewImageUrl && (
+            {previewImageUrls.length > 0 && (
               <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0">
-                <img
-                  src={previewImageUrl}
-                  alt="レシート"
-                  className="w-full max-h-40 object-contain rounded-lg"
-                />
+                <div className={`grid gap-2 ${previewImageUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                  {previewImageUrls.map((url, index) => (
+                    <img
+                      key={index}
+                      src={url}
+                      alt={`レシート ${index + 1}`}
+                      className="w-full max-h-32 object-contain rounded-lg"
+                    />
+                  ))}
+                </div>
               </div>
             )}
 
